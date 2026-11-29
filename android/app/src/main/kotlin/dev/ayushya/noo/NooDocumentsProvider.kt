@@ -356,7 +356,7 @@ class NooDocumentsProvider : DocumentsProvider() {
                 val copyPath = uniqueSibling(
                     account, parentOf(ref.path),
                     conflictName(name), isFolder = false,
-                ) ?: run { toast("Couldn't save $name to Nextcloud"); return }
+                ) ?: run { toast("Couldn't save $name to Nextcloud (conflict, no free name)"); return }
                 val copyStatus = DavTransfer.putForStatus(
                     SyncEngine.davUrl(account.serverUrl, account.username, copyPath),
                     account.authHeader, local, mimeFor(name),
@@ -366,15 +366,17 @@ class NooDocumentsProvider : DocumentsProvider() {
                     notifyChildrenChanged(ref.accountId, parentOf(ref.path))
                     toast("$name changed on the server - your edit was saved as ${nameOf(copyPath)}")
                 } else {
-                    toast("Couldn't save $name to Nextcloud")
+                    toast("Couldn't save $name to Nextcloud (changed on server; copy: ${statusText(copyStatus)})")
                 }
             }
             else -> {
                 Log.w(TAG, "PUT ${ref.path} -> $status")
-                toast("Couldn't save $name to Nextcloud")
+                toast("Couldn't save $name to Nextcloud (${statusText(status)})")
             }
         }
     }
+
+    private fun statusText(status: Int) = if (status < 0) "no response" else "HTTP $status"
 
     private fun conflictName(name: String): String {
         val stamp = SimpleDateFormat("yyyy-MM-dd HHmm", Locale.US).format(Date())
