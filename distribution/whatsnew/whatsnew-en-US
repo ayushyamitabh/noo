@@ -4,4 +4,4 @@
 - Sign-in: saved passwords survive; fixed accounts after moving phones.
 - Android: Drive-style search bar; Upload lifts above snackbars.
 - Android: edit files in other apps; changes save back (kept as a copy if locked).
-- New file in the + menu: any extension; blank Office/OpenDocument files.
+- New file (+ menu): pick a type, or any extension.

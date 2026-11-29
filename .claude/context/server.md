@@ -201,7 +201,14 @@ rather than needing a rewrite for multi-account support.
   destination via `FilesController.navigateToAbsoluteFolder`, then
   `UploadService`/`ShareUploadService.kt`).
 - **Creating a new file** ("+" menu -> "New file", `create_menu.dart`):
-  any name, any extension (or none), in the current Files folder.
+  in the current Files folder. Step one is a picker: "Custom file" (any name,
+  any extension or none) first - so it's never below the fold, the sheet being
+  taller than a phone screen - then the presets from `NewFileKind`
+  (`models/new_file_kind.dart`: Word/Excel/PowerPoint, text/Markdown/CSV,
+  OpenDocument text/spreadsheet/presentation). A preset's extension is fixed
+  and shown after the name field; `fileNameFor` adds it unless it was already
+  typed. To add a preset, append a `NewFileKind` to one of its lists (and a
+  `BlankFiles` template if it needs one).
   `NextcloudService.createFile` is a plain in-app PUT with
   `If-None-Match: *`, so it can never overwrite (`412`/`405`/`409` come back
   as `CreateFileResult.exists`). It's small enough not to need the upload
