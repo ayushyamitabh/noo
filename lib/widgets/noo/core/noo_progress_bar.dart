@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../theme/design_tokens.dart';
 
 /// 6px pill meter for storage, cache and offline limits (Noo Design System

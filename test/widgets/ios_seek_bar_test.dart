@@ -1,4 +1,4 @@
-import 'package:flutter/cupertino.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:noo/widgets/viewer/media_video_preview.dart';
 import 'package:video_player/video_player.dart';

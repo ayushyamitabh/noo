@@ -1,5 +1,5 @@
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Tracks pointer input without assuming that a large screen has a mouse.
 class NooPointerSelection extends StatefulWidget {

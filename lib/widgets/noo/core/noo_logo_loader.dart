@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 import 'dart:ui' show PathMetric;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The full-color Noo logo with the website's logo animation
 /// (noo.ayushya.dev's `logo-anim.js`), looped as a loading indicator: two

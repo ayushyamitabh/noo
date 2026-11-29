@@ -168,3 +168,13 @@ The iOS build requires Xcode 27.1 or newer to compile UIHingeInteraction,
 with runtime availability checks preserving older iOS support. The iOS release
 workflow selects a compatible installed Xcode before Flutter and signing steps;
 install it on the Mac runner before tagging a release.
+
+## UI library imports
+
+Import `package:material_ui/material_ui.dart` and
+`package:cupertino_ui/cupertino_ui.dart`, never `package:flutter/material.dart`
+or `flutter/cupertino.dart`: Flutter (3.47+) deprecated those as shims, and
+`flutter analyze` (which CI runs, and which fails on infos) flags every
+import. `material_ui` re-exports `flutter/widgets.dart`, so it is a drop-in
+replacement. Both packages need Flutter >= 3.47 (`pubspec.yaml`'s
+`environment`) and `material_ui` pins `intl ^0.20.2`.

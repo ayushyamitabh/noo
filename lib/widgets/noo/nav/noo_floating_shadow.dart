@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A soft two-layer drop shadow for the floating bottom bar and its round
 /// satellites (Search, avatar) - what they use instead of a border.

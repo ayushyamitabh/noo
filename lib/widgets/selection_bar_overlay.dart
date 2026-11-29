@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Pins selection actions above the shell navigation. Scaffold supplies its
 /// navigation footprint through MediaQuery padding when the body extends
