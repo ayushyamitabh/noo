@@ -132,7 +132,10 @@ class NooDocumentsProvider : DocumentsProvider() {
         return cursor
     }
 
-    override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor {
+    override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor =
+        traced("looking up the file") { queryDocumentImpl(documentId, projection) }
+
+    private fun queryDocumentImpl(documentId: String, projection: Array<out String>?): Cursor {
         val ref = parse(documentId)
         val account = account(ref)
         val cursor = MatrixCursor(projection ?: DOCUMENT_PROJECTION)
@@ -224,7 +227,10 @@ class NooDocumentsProvider : DocumentsProvider() {
         documentId: String,
         mode: String,
         signal: CancellationSignal?,
-    ): ParcelFileDescriptor {
+    ): ParcelFileDescriptor =
+        traced("opening the file") { openDocumentImpl(documentId, mode) }
+
+    private fun openDocumentImpl(documentId: String, mode: String): ParcelFileDescriptor {
         val ref = parse(documentId)
         val account = account(ref)
         val writing = mode.contains('w') || mode.contains('a')
@@ -239,6 +245,7 @@ class NooDocumentsProvider : DocumentsProvider() {
             baseEtag = prepared.second
         }
         val bits = ParcelFileDescriptor.parseMode(mode)
+        if (writing) toast("Noo: ${nameOf(ref.path)} opened for editing (mode $mode)")
         if (!writing) return ParcelFileDescriptor.open(local, bits)
 
         val openedMtime = local.lastModified()
@@ -250,7 +257,10 @@ class NooDocumentsProvider : DocumentsProvider() {
             }
             val changed = local.lastModified() != openedMtime || local.length() != openedLength
             Log.i(TAG, "close ${ref.path} changed=$changed size=${local.length()}")
-            if (!changed) return@open
+            if (!changed) {
+                toast("Noo: ${nameOf(ref.path)} closed with no changes")
+                return@open
+            }
             synchronized(locks.getOrPut(documentId) { Any() }) {
                 saveBack(account, ref, local, baseEtag)
             }
@@ -356,6 +366,21 @@ class NooDocumentsProvider : DocumentsProvider() {
         else "$name (conflict $stamp)"
     }
 
+    /**
+     * Runs [block], and on any failure logs it and shows the reason as a
+     * toast before rethrowing. Testing aid: failures here otherwise surface
+     * only as the other app's vague "unknown file" / "couldn't save", with
+     * no device logs to hand. Remove (or gate on a debug flag) once the
+     * provider is proven on real editors.
+     */
+    private inline fun <T> traced(what: String, block: () -> T): T = try {
+        block()
+    } catch (e: Exception) {
+        Log.w(TAG, "$what failed", e)
+        toast("Noo: $what failed - ${e.message ?: e.javaClass.simpleName}")
+        throw e
+    }
+
     private fun toast(message: String) {
         mainHandler.post { Toast.makeText(context, message, Toast.LENGTH_LONG).show() }
     }
@@ -369,7 +394,10 @@ class NooDocumentsProvider : DocumentsProvider() {
 
     // ---- Mutations ---------------------------------------------------------
 
-    override fun createDocument(parentDocumentId: String, mimeType: String, displayName: String): String {
+    override fun createDocument(parentDocumentId: String, mimeType: String, displayName: String): String =
+        traced("creating the file") { createDocumentImpl(parentDocumentId, mimeType, displayName) }
+
+    private fun createDocumentImpl(parentDocumentId: String, mimeType: String, displayName: String): String {
         val parent = parse(parentDocumentId)
         val account = account(parent)
         val created = uniqueSibling(
