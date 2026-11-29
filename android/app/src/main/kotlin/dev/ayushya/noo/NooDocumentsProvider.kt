@@ -211,7 +211,18 @@ class NooDocumentsProvider : DocumentsProvider() {
     private fun <T> remote(block: () -> T): T = try {
         block()
     } catch (e: SyncEngine.RemoteUnavailableException) {
-        throw FileNotFoundException("Nextcloud server unreachable")
+        throw FileNotFoundException(describe(e))
+    }
+
+    /**
+     * The real reason a request failed (HTTP status, or the exception that
+     * was thrown), with the server's host stripped so it's safe to show in
+     * a toast someone might screenshot.
+     */
+    private fun describe(e: SyncEngine.RemoteUnavailableException): String {
+        val cause = e.cause?.let { "${it.javaClass.simpleName}: ${it.message}" }
+        return "Nextcloud request failed (${cause ?: e.message})"
+            .replace(Regex("https?://[^/\\s)]+"), "")
     }
 
     override fun isChildDocument(parentDocumentId: String, documentId: String): Boolean {
@@ -296,7 +307,7 @@ class NooDocumentsProvider : DocumentsProvider() {
             // Offline: reading a copy we already have is still useful; writing
             // would only fail to upload later, so refuse up front.
             if (!writing && local.exists()) return local to (cachedEtag ?: "")
-            throw FileNotFoundException("Nextcloud server unreachable")
+            throw FileNotFoundException(describe(e))
         }
         if (remote.isFolder) throw FileNotFoundException("${ref.path} is a folder")
 
