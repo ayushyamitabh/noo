@@ -200,6 +200,22 @@ rather than needing a rewrite for multi-account support.
   however it's triggered, now goes through `ShareUploadView` (caller-chosen
   destination via `FilesController.navigateToAbsoluteFolder`, then
   `UploadService`/`ShareUploadService.kt`).
+- **Creating a new file** ("+" menu -> "New file", `create_menu.dart`):
+  any name, any extension (or none), in the current Files folder.
+  `NextcloudService.createFile` is a plain in-app PUT with
+  `If-None-Match: *`, so it can never overwrite (`412`/`405`/`409` come back
+  as `CreateFileResult.exists`). It's small enough not to need the upload
+  service. Starter content comes from `BlankFiles` (`services/blank_files.dart`):
+  docx/xlsx/pptx/odt/ods/odp get a minimal valid blank template (a 0-byte one
+  isn't a valid document and editors refuse it - each template was checked to
+  open in LibreOffice), everything else is created empty. `validateName`
+  blocks only what can't work (empty, `/` or `\\`, `.`/`..`, control
+  characters, > 255 chars). On success a snackbar offers "Open", which
+  pushes the same `FileViewerScreen` route a tapped file does: the in-app
+  viewer for types it previews, its "Open with..." screen (the document
+  provider, so edits save back) for the rest. `FilesController.createFile`
+  builds the item locally when the refreshed listing doesn't show it (a
+  dotfile with hidden files off).
 - **Receiving a shared file from another app**: hand-rolled in
   `MainActivity.kt` (Android `ACTION_SEND`/`ACTION_SEND_MULTIPLE`,
   `android:launchMode` `singleTask` in the manifest so a second share while

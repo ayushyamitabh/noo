@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/nextcloud_item.dart';
+import '../services/blank_files.dart';
+import '../services/nextcloud_service.dart';
 import '../services/upload_service.dart';
 import 'folder_browser.dart';
 import 'session_controller.dart';
@@ -917,6 +919,53 @@ class FilesController extends ChangeNotifier
       await refreshData();
     }
     return success;
+  }
+
+  /// Creates [fileName] in the current folder - starter content from
+  /// [BlankFiles] (a blank document for Office/OpenDocument types, empty
+  /// otherwise) - and refreshes the listing. Never overwrites: an existing
+  /// name comes back as [CreateFileResult.exists].
+  ///
+  /// Also returns the new item (from the refreshed listing, or built locally
+  /// if the listing doesn't show it - e.g. a dotfile while hidden files are
+  /// off) so the caller can offer to open it.
+  Future<({CreateFileResult result, NextcloudItem? item})> createFile(
+    String fileName,
+  ) async {
+    final service = session.service;
+    if (service == null) {
+      return (result: CreateFileResult.failed, item: null);
+    }
+    final folder = _currentFolderPath;
+    final bytes = BlankFiles.contentFor(fileName);
+    final mime = BlankFiles.mimeTypeFor(fileName);
+    final result = await service.createFile(
+      folder,
+      fileName,
+      bytes,
+      mimeType: mime,
+    );
+    if (result != CreateFileResult.created) return (result: result, item: null);
+
+    await refreshData();
+    final listed = _items.where((i) => i.name == fileName).firstOrNull;
+    final path = folder.endsWith('/')
+        ? '$folder$fileName'
+        : '$folder/$fileName';
+    return (
+      result: result,
+      item:
+          listed ??
+          NextcloudItem(
+            id: fileName,
+            name: fileName,
+            path: path,
+            type: NextcloudItem.deduceType(fileName, false, mime),
+            size: bytes.length,
+            lastModified: DateTime.now(),
+            mimeType: mime,
+          ),
+    );
   }
 
   /// Patches a favorite-toggle result into [items] in place (no refetch) -

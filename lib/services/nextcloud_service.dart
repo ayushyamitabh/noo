@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
@@ -75,6 +76,15 @@ String _davPath(String value) {
     path = path.substring(0, path.length - 1);
   }
   return path;
+}
+
+/// How [NextcloudService.createFile] ended.
+enum CreateFileResult {
+  created,
+
+  /// Something with that name is already there (never overwritten).
+  exists,
+  failed,
 }
 
 class NextcloudService {
@@ -1378,6 +1388,48 @@ class NextcloudService {
     final response = await http.Client().send(request);
     debugPrint('[Nextcloud DAV] Create folder status: ${response.statusCode}');
     return response.statusCode == 201;
+  }
+
+  /// Creates [fileName] in [parentPath] with [bytes] - and *only* if nothing
+  /// by that name exists: `If-None-Match: *` makes the server refuse
+  /// instead of silently replacing it (a bare WebDAV PUT overwrites), so a
+  /// "New file" can never destroy an existing file. A plain in-app PUT is
+  /// fine here (unlike uploads, which hand off to a foreground service)
+  /// because the body is a few KB at most.
+  Future<CreateFileResult> createFile(
+    String parentPath,
+    String fileName,
+    Uint8List bytes, {
+    String? mimeType,
+  }) async {
+    var cleanPath = parentPath.trim();
+    if (!cleanPath.startsWith('/')) cleanPath = '/$cleanPath';
+    if (!cleanPath.endsWith('/')) cleanPath = '$cleanPath/';
+
+    final url =
+        '$_cleanServerUrl/remote.php/dav/files/$username$cleanPath'
+        '${Uri.encodeComponent(fileName)}';
+    debugPrint('[Nextcloud DAV] Creating file at $url');
+
+    final response = await http.put(
+      Uri.parse(url),
+      headers: {
+        ..._headers,
+        'If-None-Match': '*',
+        'Content-Type': ?mimeType,
+      },
+      body: bytes,
+    );
+    debugPrint('[Nextcloud DAV] Create file status: ${response.statusCode}');
+    switch (response.statusCode) {
+      case 200 || 201 || 204:
+        return CreateFileResult.created;
+      // 412: a file is there. 405/409: a folder is (or the path is odd).
+      case 412 || 405 || 409:
+        return CreateFileResult.exists;
+      default:
+        return CreateFileResult.failed;
+    }
   }
 
   /// Lists the contents of the Nextcloud trash bin (flat — deleted folders

@@ -21,6 +21,7 @@ import 'package:noo/providers/settings_controller.dart';
 import 'package:noo/providers/shares_controller.dart';
 import 'package:noo/providers/sync_status_controller.dart';
 import 'package:noo/providers/trash_controller.dart';
+import 'package:noo/services/nextcloud_service.dart';
 import 'package:noo/theme/app_theme.dart';
 
 /// A listing item for the Files view tests: [mountType] `shared` / `external`
@@ -81,6 +82,22 @@ class HarnessFiles extends FilesController {
   String? get errorMessage => null;
   @override
   Future<void> refreshData() async {}
+
+  /// "New file" requests, and what the pretend server answers to them.
+  final List<String> createRequests = [];
+  CreateFileResult createFileResult = CreateFileResult.created;
+  @override
+  Future<({CreateFileResult result, NextcloudItem? item})> createFile(
+    String fileName,
+  ) async {
+    createRequests.add(fileName);
+    return (
+      result: createFileResult,
+      item: createFileResult == CreateFileResult.created
+          ? harnessItem(fileName)
+          : null,
+    );
+  }
 
   /// Canned search results, when a test sets them.
   List<NextcloudItem>? searchResults;
@@ -187,6 +204,14 @@ class AppHarness {
   /// test: the binding checks for pending timers (ConnectivityController
   /// arms one on construction) before `addTearDown` callbacks run.
   Future<void> finish(WidgetTester tester) async {
+    // Fonts loaded by the first test (GoogleFonts) make the engine send a
+    // "fonts changed" message a moment *later*, in real time; if it lands
+    // after the tree is gone the framework reports a leaked frame callback.
+    // Let it arrive while the tree is still mounted.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
     await tester.pumpWidget(const SizedBox.shrink());
     // Rows stagger their enter animation with an uncancellable
     // `Future.delayed` (up to 150ms) - let those elapse.
