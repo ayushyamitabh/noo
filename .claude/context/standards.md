@@ -178,3 +178,12 @@ or `flutter/cupertino.dart`: Flutter (3.47+) deprecated those as shims, and
 import. `material_ui` re-exports `flutter/widgets.dart`, so it is a drop-in
 replacement. Both packages need Flutter >= 3.47 (`pubspec.yaml`'s
 `environment`) and `material_ui` pins `intl ^0.20.2`.
+
+**Not a shim on every Flutter version.** On Flutter 3.50 `flutter/material.dart`
+still defines its *own* `ColorScheme`/`TextTheme`/`ThemeData`, distinct types
+from `material_ui`'s, so a plugin that hasn't migrated can't be handed (or
+return) ours - `flutter analyze` reports `argument_type_not_assignable`. Keep
+plugins on migrated releases (`dynamic_color` 2.x, `google_fonts` 9.x). The one
+holdout is `flutter_markdown_plus`: `media_text_preview.dart` builds a bare
+legacy `ThemeData` via a prefixed, `ignore`d `flutter/material.dart` import for
+`MarkdownStyleSheet.fromTheme`. Drop that once it migrates.
