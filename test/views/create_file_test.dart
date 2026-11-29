@@ -27,10 +27,28 @@ void main() {
     ),
   );
 
-  Future<void> openDialog(WidgetTester tester) async {
+  // Step one: "+" -> "New file" opens the type picker.
+  Future<void> openPicker(WidgetTester tester) async {
     await tester.tap(find.text('plus'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('New file'));
+    await tester.pumpAndSettle();
+  }
+
+  // Step two for Custom: the free-form name dialog.
+  Future<void> openDialog(WidgetTester tester) async {
+    await openPicker(tester);
+    await tester.tap(find.text('Custom file'));
+    await tester.pumpAndSettle();
+  }
+
+  // Step two for a preset: the name dialog with the extension fixed.
+  Future<void> openPreset(WidgetTester tester, String label) async {
+    await openPicker(tester);
+    // Nine presets make the sheet taller than the screen; scroll to it.
+    await tester.ensureVisible(find.text(label));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(label));
     await tester.pumpAndSettle();
   }
 
@@ -54,6 +72,69 @@ void main() {
         lessThan(tester.getTopLeft(find.text('New folder')).dy),
       ),
     );
+    await harness.finish(tester);
+  });
+
+  testWidgets('the picker lists the presets and a custom option', (
+    tester,
+  ) async {
+    final harness = await pumpMenu(tester);
+    await openPicker(tester);
+    for (final label in [
+      'Word document',
+      'Excel spreadsheet',
+      'PowerPoint presentation',
+      'Text file',
+      'Markdown',
+      'CSV',
+      'OpenDocument text',
+      'OpenDocument spreadsheet',
+      'OpenDocument presentation',
+      'Custom file',
+    ]) {
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
+    for (final ext in ['.docx', '.xlsx', '.pptx', '.txt', '.md', '.csv']) {
+      expect(find.text(ext), findsOneWidget, reason: ext);
+    }
+    await harness.finish(tester);
+  });
+
+  testWidgets('a preset adds its extension to what you type', (tester) async {
+    final harness = await pumpMenu(tester);
+    await openPreset(tester, 'Excel spreadsheet');
+    expect(find.text('New Excel spreadsheet'), findsOneWidget);
+    await submit(tester, 'Budget');
+
+    expect(harness.files.createRequests, ['Budget.xlsx']);
+    expect(find.text('Created Budget.xlsx'), findsOneWidget);
+    await harness.finish(tester);
+  });
+
+  testWidgets('a preset does not double an extension you typed', (
+    tester,
+  ) async {
+    final harness = await pumpMenu(tester);
+    await openPreset(tester, 'Markdown');
+    await submit(tester, 'Notes.MD');
+
+    expect(harness.files.createRequests, ['Notes.MD']);
+    await harness.finish(tester);
+  });
+
+  testWidgets('a preset needs a name before it creates anything', (
+    tester,
+  ) async {
+    final harness = await pumpMenu(tester);
+    await openPreset(tester, 'CSV');
+    await submit(tester, '   ');
+    expect(harness.files.createRequests, isEmpty);
+    expect(find.text('Enter a file name'), findsOneWidget);
+
+    // The extension alone is not a name either.
+    await submit(tester, '.csv');
+    expect(harness.files.createRequests, isEmpty);
+    expect(find.text('Enter a file name'), findsOneWidget);
     await harness.finish(tester);
   });
 

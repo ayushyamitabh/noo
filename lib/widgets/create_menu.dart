@@ -2,10 +2,12 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
+import '../models/new_file_kind.dart';
 import '../models/nextcloud_item.dart';
 import '../providers/files_controller.dart';
 import '../services/blank_files.dart';
 import '../services/nextcloud_service.dart';
+import '../theme/design_tokens.dart';
 import '../services/share_intent_service.dart';
 import '../views/file_viewer_screen.dart';
 import '../views/share_upload_view.dart';
@@ -41,7 +43,7 @@ void showCreateMenu(BuildContext context) {
             label: const Text('New file'),
             onTap: () {
               Navigator.pop(context);
-              _showCreateFileDialog(context);
+              _showNewFilePicker(context);
             },
           ),
           NooSettingsRow(
@@ -58,12 +60,65 @@ void showCreateMenu(BuildContext context) {
   );
 }
 
-/// "New file": any name, any extension (or none). Office/OpenDocument types
-/// start as a blank document and everything else as an empty file - see
-/// [BlankFiles]. On success the snackbar offers "Open", which does what
-/// tapping the file in the list does: the in-app viewer for types it can
-/// show, its "Open with..." screen (the external editor) for the rest.
-void _showCreateFileDialog(BuildContext context) {
+/// "New file", step one: "Custom file" for any name and extension, or pick a
+/// preset type (the extension is fixed, the user only names it).
+void _showNewFilePicker(BuildContext context) {
+  NooSettingsRow kindRow(NewFileKind kind) => NooSettingsRow(
+    icon: kind.icon,
+    label: Text(kind.label),
+    value: '.${kind.extension}',
+    onTap: () {
+      Navigator.pop(context);
+      _showCreateFileDialog(context, kind: kind);
+    },
+  );
+
+  // "Custom file" leads: with nine presets below it the sheet is taller than a
+  // phone screen, and the one option that takes any name and extension
+  // shouldn't be the one hidden below the fold.
+  showNooSheet(
+    context,
+    children: [
+      NooGroupedList(
+        children: [
+          NooSettingsRow(
+            icon: LucideIcons.filePlus,
+            label: const Text('Custom file'),
+            subtitle: const Text('Any name and extension'),
+            onTap: () {
+              Navigator.pop(context);
+              _showCreateFileDialog(context);
+            },
+          ),
+        ],
+      ),
+      const SizedBox(height: 18),
+      NooGroupedList(
+        label: 'Microsoft Office',
+        children: [for (final kind in NewFileKind.office) kindRow(kind)],
+      ),
+      const SizedBox(height: 18),
+      NooGroupedList(
+        label: 'Text',
+        children: [for (final kind in NewFileKind.text) kindRow(kind)],
+      ),
+      const SizedBox(height: 18),
+      NooGroupedList(
+        label: 'OpenDocument',
+        children: [for (final kind in NewFileKind.openDocument) kindRow(kind)],
+      ),
+    ],
+  );
+}
+
+/// "New file", step two: name it. With a [kind] the extension is fixed and
+/// shown after the field; without one (Custom) the user types the whole name,
+/// any extension or none. Office/OpenDocument extensions start as a blank
+/// document and everything else as an empty file - see [BlankFiles]. On
+/// success the snackbar offers "Open", which does what tapping the file in
+/// the list does: the in-app viewer for types it can show, its "Open with..."
+/// screen (the external editor) for the rest.
+void _showCreateFileDialog(BuildContext context, {NewFileKind? kind}) {
   final files = context.read<FilesController>();
   // Grabbed before any await, like every other post-await use of context.
   final messenger = NooMessenger.of(context);
@@ -72,12 +127,16 @@ void _showCreateFileDialog(BuildContext context) {
   final error = ValueNotifier<String?>(null);
 
   Future<void> submit(BuildContext ctx) async {
-    final problem = BlankFiles.validateName(controller.text);
-    if (problem != null) {
+    final name = kind == null
+        ? controller.text.trim()
+        : kind.fileNameFor(controller.text);
+    final problem = name == null
+        ? BlankFiles.validateName('')
+        : BlankFiles.validateName(name);
+    if (problem != null || name == null) {
       error.value = problem;
       return;
     }
-    final name = controller.text.trim();
     Navigator.pop(ctx);
 
     final created = await files.createFile(name);
@@ -116,11 +175,17 @@ void _showCreateFileDialog(BuildContext context) {
 
   showNooDialog<void>(
     context,
-    title: 'New file',
+    title: kind == null ? 'New file' : 'New ${kind.label}',
     children: [
       NooTextField(
         controller: controller,
-        placeholder: 'e.g. Notes.md or Budget.xlsx',
+        placeholder: kind == null ? 'e.g. Notes.md or Budget.xlsx' : 'Name',
+        trailing: kind == null
+            ? null
+            : Text(
+                '.${kind.extension}',
+                style: TextStyle(color: context.nooColors.fg2),
+              ),
         autofocus: true,
         onSurface: false,
         onChanged: (_) => error.value = null,
@@ -129,11 +194,14 @@ void _showCreateFileDialog(BuildContext context) {
       ValueListenableBuilder<String?>(
         valueListenable: error,
         builder: (context, message, _) => message == null
-            ? const NooInfoNote(
-                message:
-                    'Add any extension. Word, Excel, PowerPoint and '
-                    'OpenDocument files start blank; other types start empty.',
-              )
+            ? (kind == null
+                  ? const NooInfoNote(
+                      message:
+                          'Add any extension. Word, Excel, PowerPoint and '
+                          'OpenDocument files start blank; other types start '
+                          'empty.',
+                    )
+                  : const SizedBox.shrink())
             : Text(
                 message,
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
