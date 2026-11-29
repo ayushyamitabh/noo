@@ -265,7 +265,6 @@ class NooDocumentsProvider : DocumentsProvider() {
             baseEtag = prepared.second
         }
         val bits = ParcelFileDescriptor.parseMode(mode)
-        if (writing) toast("Noo: ${nameOf(ref.path)} opened for editing (mode $mode)")
         if (!writing) return ParcelFileDescriptor.open(local, bits)
 
         val openedMtime = local.lastModified()
@@ -277,10 +276,7 @@ class NooDocumentsProvider : DocumentsProvider() {
             }
             val changed = local.lastModified() != openedMtime || local.length() != openedLength
             Log.i(TAG, "close ${ref.path} changed=$changed size=${local.length()}")
-            if (!changed) {
-                toast("Noo: ${nameOf(ref.path)} closed with no changes")
-                return@open
-            }
+            if (!changed) return@open
             synchronized(locks.getOrPut(documentId) { Any() }) {
                 saveBack(account, ref, local, baseEtag)
             }
@@ -359,7 +355,6 @@ class NooDocumentsProvider : DocumentsProvider() {
         when {
             status in 200..299 -> {
                 Log.i(TAG, "PUT ${ref.path} -> $status")
-                toast("Saved $name to Noo")
                 val fresh = runCatching {
                     SyncEngine.propfindSelf(account.serverUrl, account.username, account.authHeader, ref.path)
                 }.getOrNull()
@@ -421,17 +416,13 @@ class NooDocumentsProvider : DocumentsProvider() {
     }
 
     /**
-     * Runs [block], and on any failure logs it and shows the reason as a
-     * toast before rethrowing. Testing aid: failures here otherwise surface
-     * only as the other app's vague "unknown file" / "couldn't save", with
-     * no device logs to hand. Remove (or gate on a debug flag) once the
-     * provider is proven on real editors.
+     * Runs [block] on our own thread (see [onIo]) and logs any failure before
+     * rethrowing it to the calling app, which shows its own error.
      */
     private fun <T> traced(what: String, block: () -> T): T = try {
         onIo(block)
     } catch (e: Exception) {
         Log.w(TAG, "$what failed", e)
-        toast("Noo: $what failed - ${e.message ?: e.javaClass.simpleName}")
         throw e
     }
 

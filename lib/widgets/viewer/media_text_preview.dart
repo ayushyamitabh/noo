@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 // flutter_markdown_plus hasn't moved to material_ui yet: its API takes
 // Flutter's own legacy ThemeData, a different type from material_ui's.
 // ignore: deprecated_member_use
-import 'package:flutter/material.dart' as legacy show ThemeData;
+import 'package:flutter/material.dart' as legacy show ThemeData, Typography;
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import '../../models/nextcloud_item.dart';
 import '../../providers/session_controller.dart';
@@ -304,10 +304,13 @@ MarkdownStyleSheet _markdownStyle(BuildContext context, NooColors colors) {
   final body = NooText.body.copyWith(color: colors.fg1, height: 1.55);
   TextStyle heading(double size) =>
       NooText.title.copyWith(color: colors.fg1, fontSize: size, height: 1.25);
-  // Every colour/font the sheet uses is overridden below, so a bare legacy
-  // ThemeData (brightness only) stands in for the app theme.
+  // Every colour/font the sheet uses is overridden below, so a minimal legacy
+  // ThemeData stands in for the app theme. It needs a text theme *with sizes*:
+  // a bare ThemeData's are only filled in later by Theme.of's localization,
+  // and MarkdownStyleSheet.fromTheme asserts bodyMedium has a fontSize.
   final legacyTheme = legacy.ThemeData(
     brightness: Theme.of(context).brightness,
+    textTheme: legacy.Typography.englishLike2021,
   );
   return MarkdownStyleSheet.fromTheme(legacyTheme).copyWith(
     p: body,

@@ -296,8 +296,8 @@ appear as a "Noo" root in the system file picker.
   thread forbids network, so a client querying from its UI thread (Sheets,
   Excel) made any network call on the binder thread throw
   `NetworkOnMainThreadException`. Every entry point hops to its own thread
-  and waits. `traced` also toasts the failure reason - a testing aid to
-  remove or gate once the provider is proven.
+  and waits. `traced` logs a failure (tag `NooDocuments`) before rethrowing
+  it to the calling app, which shows its own error.
 - Also implemented: listing (PROPFIND via `SyncEngine`), create (file with
   `If-None-Match: *`, folder via MKCOL, auto-numbered on a name clash),
   delete, rename (MOVE with `Overwrite: F`), `isChildDocument`.
