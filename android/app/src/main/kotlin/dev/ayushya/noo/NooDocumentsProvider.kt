@@ -25,7 +25,10 @@ import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
@@ -93,6 +96,7 @@ class NooDocumentsProvider : DocumentsProvider() {
         .readTimeout(60, TimeUnit.SECONDS)
         .build()
     private val locks = ConcurrentHashMap<String, Any>()
+    private val io = Executors.newCachedThreadPool()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val writeHandler by lazy {
         Handler(HandlerThread("noo-documents-writes").apply { start() }.looper)
@@ -153,7 +157,9 @@ class NooDocumentsProvider : DocumentsProvider() {
         parentDocumentId: String,
         projection: Array<out String>?,
         sortOrder: String?,
-    ): Cursor {
+    ): Cursor = traced("listing the folder") { queryChildDocumentsImpl(parentDocumentId, projection) }
+
+    private fun queryChildDocumentsImpl(parentDocumentId: String, projection: Array<out String>?): Cursor {
         val ref = parse(parentDocumentId)
         val account = account(ref)
         val cursor = MatrixCursor(projection ?: DOCUMENT_PROJECTION)
@@ -378,14 +384,30 @@ class NooDocumentsProvider : DocumentsProvider() {
     }
 
     /**
+     * Runs [block] on one of our own threads and waits for it. Android carries
+     * the *caller's* StrictMode policy across a binder call, and an app's main
+     * thread forbids network access - so when Sheets/Excel query this provider
+     * from their UI thread, any network call made directly on the binder thread
+     * throws NetworkOnMainThreadException. A fresh thread has no such policy.
+     */
+    private fun <T> onIo(block: () -> T): T {
+        val future = io.submit(Callable { block() })
+        try {
+            return future.get()
+        } catch (e: ExecutionException) {
+            throw e.cause ?: e
+        }
+    }
+
+    /**
      * Runs [block], and on any failure logs it and shows the reason as a
      * toast before rethrowing. Testing aid: failures here otherwise surface
      * only as the other app's vague "unknown file" / "couldn't save", with
      * no device logs to hand. Remove (or gate on a debug flag) once the
      * provider is proven on real editors.
      */
-    private inline fun <T> traced(what: String, block: () -> T): T = try {
-        block()
+    private fun <T> traced(what: String, block: () -> T): T = try {
+        onIo(block)
     } catch (e: Exception) {
         Log.w(TAG, "$what failed", e)
         toast("Noo: $what failed - ${e.message ?: e.javaClass.simpleName}")
@@ -463,7 +485,10 @@ class NooDocumentsProvider : DocumentsProvider() {
         return null
     }
 
-    override fun deleteDocument(documentId: String) {
+    override fun deleteDocument(documentId: String) =
+        traced("deleting the file") { deleteDocumentImpl(documentId) }
+
+    private fun deleteDocumentImpl(documentId: String) {
         val ref = parse(documentId)
         val account = account(ref)
         val request = Request.Builder()
@@ -477,7 +502,10 @@ class NooDocumentsProvider : DocumentsProvider() {
         notifyChildrenChanged(ref.accountId, parentOf(ref.path))
     }
 
-    override fun renameDocument(documentId: String, displayName: String): String? {
+    override fun renameDocument(documentId: String, displayName: String): String? =
+        traced("renaming the file") { renameDocumentImpl(documentId, displayName) }
+
+    private fun renameDocumentImpl(documentId: String, displayName: String): String? {
         val ref = parse(documentId)
         val account = account(ref)
         val newPath = child(parentOf(ref.path), displayName.replace('/', '_'))
