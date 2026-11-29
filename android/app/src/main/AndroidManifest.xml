@@ -99,6 +99,22 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"/>
         </provider>
+        <!-- Exposes each signed-in account to other apps through Android's
+             Storage Access Framework, so "open in another app" can edit and
+             save a file straight back to Nextcloud - see
+             NooDocumentsProvider.kt. exported + MANAGE_DOCUMENTS is the
+             standard DocumentsProvider shape: only the system picker may call
+             it directly; apps get access through per-document URI grants. -->
+        <provider
+            android:name=".NooDocumentsProvider"
+            android:authorities="${applicationId}.documents"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER"/>
+            </intent-filter>
+        </provider>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

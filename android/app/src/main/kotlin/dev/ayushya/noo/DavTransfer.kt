@@ -82,7 +82,24 @@ object DavTransfer {
         contentType: String? = null,
         onProgress: ((sent: Long, total: Long) -> Unit)? = null,
         isCancelled: (() -> Boolean)? = null,
-    ): Boolean {
+    ): Boolean = putForStatus(url, authHeader, source, contentType, onProgress, isCancelled) in 200..299
+
+    /**
+     * [put], but returns the HTTP status instead of a success flag, and
+     * accepts [extraHeaders] (e.g. `If-Match`/`If-None-Match`) - for callers
+     * like [NooDocumentsProvider] that must tell a `412 Precondition Failed`
+     * (someone else changed the file) apart from an ordinary failure.
+     * Returns -1 if the request threw or was cancelled.
+     */
+    fun putForStatus(
+        url: URL,
+        authHeader: String,
+        source: File,
+        contentType: String? = null,
+        onProgress: ((sent: Long, total: Long) -> Unit)? = null,
+        isCancelled: (() -> Boolean)? = null,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Int {
         val length = source.length()
         val connection = url.openConnection() as HttpURLConnection
         return try {
@@ -91,6 +108,7 @@ object DavTransfer {
             connection.setFixedLengthStreamingMode(length)
             connection.setRequestProperty("Authorization", authHeader)
             if (contentType != null) connection.setRequestProperty("Content-Type", contentType)
+            extraHeaders.forEach { (name, value) -> connection.setRequestProperty(name, value) }
             connection.connectTimeout = CONNECT_TIMEOUT_MS
             connection.readTimeout = UPLOAD_READ_TIMEOUT_MS
 
@@ -101,13 +119,9 @@ object DavTransfer {
                     }, isCancelled)
                 }
             }
-            if (isCancelled?.invoke() == true) {
-                false
-            } else {
-                connection.responseCode in 200..299
-            }
+            if (isCancelled?.invoke() == true) -1 else connection.responseCode
         } catch (e: Exception) {
-            false
+            -1
         } finally {
             connection.disconnect()
         }

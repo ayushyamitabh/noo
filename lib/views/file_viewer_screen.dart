@@ -9,6 +9,7 @@ import '../models/nextcloud_item.dart';
 import '../models/remove_wording.dart';
 import '../providers/item_operations.dart';
 import '../providers/session_controller.dart';
+import '../services/documents_service.dart';
 import '../services/download_service.dart';
 import '../theme/design_tokens.dart';
 import '../widgets/details/details_sheet.dart';
@@ -265,6 +266,13 @@ class _FileViewerScreenState extends State<FileViewerScreen> {
     final item = _currentItem;
     setState(() => _isBusy = true);
     try {
+      // Online: hand the file over through Noo's Android document provider so
+      // the other app can edit it and save straight back to Nextcloud. Falls
+      // through to the read-only downloaded copy if that isn't available
+      // (other platforms, or no app handles the type).
+      if (!_isOffline && await DocumentsService.openForEditing(session, item)) {
+        return;
+      }
       final path = _isOffline
           ? await widget.localPathResolver!(item)
           : await _downloadToTemp(session, item);

@@ -491,7 +491,7 @@ object SyncEngine {
         return DavTransfer.put(url, authHeader, source)
     }
 
-    private fun davUrl(serverUrl: String, username: String, remotePath: String): URL {
+    fun davUrl(serverUrl: String, username: String, remotePath: String): URL {
         val encodedPath = remotePath.split("/").joinToString("/") { Uri.encode(it) }
         return URL("${serverUrl.trimEnd('/')}/remote.php/dav/files/$username$encodedPath")
     }

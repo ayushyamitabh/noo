@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/saved_account.dart';
 import '../services/account_store.dart';
 import '../services/app_lock_service.dart';
+import '../services/documents_service.dart';
 import '../services/login_flow_service.dart';
 import '../services/nextcloud_service.dart';
 import '../services/sync_service.dart';
@@ -334,6 +335,8 @@ class SessionController extends ChangeNotifier with WidgetsBindingObserver {
         _isLoading = false;
         notifyListeners();
         _notifyAccountActivated();
+        // Let other apps open/edit this account's files (Android only).
+        unawaited(DocumentsService.register(this));
         return true;
       }
     } catch (e) {
@@ -622,6 +625,7 @@ class SessionController extends ChangeNotifier with WidgetsBindingObserver {
     final wasActive = accountId == _activeAccountId;
 
     await SyncService.removeAccountData(accountId);
+    unawaited(DocumentsService.unregister(accountId));
     // Its previews shouldn't outlive it on disk.
     unawaited(ThumbnailCache.clear());
 
@@ -684,6 +688,7 @@ class SessionController extends ChangeNotifier with WidgetsBindingObserver {
     await accountStore.setSignedOut(prefs, id, true);
     await _deactivateSession();
     unawaited(SyncService.cancelAccount(id));
+    unawaited(DocumentsService.unregister(id));
   }
 
   /// Confirms the device can do local auth and prompts once to enable login

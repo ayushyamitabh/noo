@@ -151,9 +151,10 @@ rather than needing a rewrite for multi-account support.
   thumbnails/previews).
 - `NextcloudService.downloadToFile` (`Dio`, progress callbacks) is still
   used for small in-app-only downloads: text/PDF previews (`fetchBytes` via
-  `package:http`) and "open externally" (`FileViewerScreen._downloadToTemp`
-  streams to the app's own cache dir so `open_file` can hand it to another
-  app). Explicitly saving a file **to the device** - the "Download" action
+  `package:http`) and "open externally" on non-Android platforms and the Offline tab
+  (`FileViewerScreen._downloadToTemp` streams to the app's own cache dir so
+  `open_file` can hand it to another app; Android's online path instead uses
+  the DocumentsProvider below so the app can save edits back). Explicitly saving a file **to the device** - the "Download" action
   in Files/Photos' selection toolbar and the media viewer's download button
   - instead hands off to `DownloadService.kt`, an Android foreground
   service, the same way "Share to Noo" hands its upload off to
@@ -251,6 +252,71 @@ rather than needing a rewrite for multi-account support.
   `SyncService.statusStream`'s "one shared `static final` stream" rule (see
   its own doc comment) - a second `receiveBroadcastStream()` subscriber
   would silently steal the single native-side listener from the first.
+
+## Editing in other apps (DocumentsProvider)
+
+"Open externally" in `FileViewerScreen` used to download to the cache dir and
+`OpenFile.open` it: the other app got a **read-only** copy and nothing ever
+uploaded an edit. On Android it now goes through
+[`NooDocumentsProvider.kt`](../../android/app/src/main/kotlin/dev/ayushya/noo/NooDocumentsProvider.kt),
+a Storage Access Framework `DocumentsProvider` (authority
+`${applicationId}.documents`, `exported` + `MANAGE_DOCUMENTS`), so Word/Sheets/
+any editor can open *and save back*. It also makes every signed-in account
+appear as a "Noo" root in the system file picker.
+
+- **Open flow:** `DocumentsService.openForEditing` (Dart) -> `openForEditing`
+  on the `dev.ayushya.noo/documents` channel -> `ACTION_VIEW` on
+  `content://<authority>/document/<docId>` with read+write URI grants. If it
+  fails (not Android, no app handles the type) `_openExternally` falls back to
+  the old read-only `OpenFile.open` path. The Offline tab still uses that old
+  path (it opens the local mirror copy).
+- **Document ids** are `<accountId>:<absolute path>`. Account ids are slugs of
+  `[a-z0-9_]` (`SavedAccount.makeId`) so the first `:` always splits them.
+- **Credentials:** the provider can be woken by another app with no Flutter
+  engine, so it can't ask Dart. `DocumentsService.register` (called after
+  every verified login in `SessionController._applyCredentialsForAccount`)
+  stores the account's `Authorization` header in `DocumentAccounts.kt`,
+  AES-GCM encrypted with an Android Keystore key. `unregister` runs on logout
+  and account removal. Only accounts that have logged in since this shipped
+  are registered.
+- **Round trip:** `openDocument` keeps a copy at
+  `cache/documents/<account>/<sha1(path)>/<name>` plus a `.etag` sidecar,
+  re-downloading when the server etag differs (skipped when the app opens
+  with truncate). A write-mode descriptor is opened with a close listener;
+  on close, if size/mtime changed, the copy is `PUT` with `If-Match: "<etag it
+  was based on>"` (`DavTransfer.putForStatus`). `412` = changed on the server
+  meanwhile: the edit is saved beside the original as `<name> (conflict
+  <timestamp>)` and a toast says so - never overwriting the newer version.
+  Other failures toast "Couldn't save ...".
+- Also implemented: listing (PROPFIND via `SyncEngine`), create (file with
+  `If-None-Match: *`, folder via MKCOL, auto-numbered on a name clash),
+  delete, rename (MOVE with `Overwrite: F`), `isChildDocument`.
+
+### Known gaps (not done yet - pick these up next)
+
+- **Untested.** Written without an Android SDK/Flutter available: it has not
+  been compiled or run on a device. First job is `flutter build apk`, then
+  open a .docx/.xlsx in a real editor, edit, save, and confirm the server
+  copy changes; also exercise the conflict path (edit on the web meanwhile).
+- **iOS has no equivalent.** `DocumentsService` is a no-op there, so
+  "open externally" is still the read-only copy. Needs a File Provider
+  extension (or document-interaction + file-coordination write-back).
+- **Failed uploads are not retried.** The edited copy stays in the cache but
+  is overwritten by the next open once the server etag differs; there is no
+  persistent "pending upload" queue, and no WorkManager retry.
+- **Offline writes are refused** (`openDocument` throws); reads of an already
+  cached copy work offline.
+- **The Offline tab's "open externally"** still hands over a read-only local
+  mirror path; editing there would need the mirror's own sync upload to pick
+  the change up (it would, on the next pass, but the read-only grant stops the
+  other app writing).
+- **No thumbnails, copy/move, search or recents** (`FLAG_SUPPORTS_THUMBNAIL`,
+  `copyDocument`/`moveDocument`, `querySearchDocuments`/`queryRecentDocuments`
+  aren't implemented). Listing is one PROPFIND per folder with no caching.
+- The cache under `cache/documents/` is never trimmed except per document on
+  delete/rename (Android may clear it under storage pressure).
+- Documents uploaded as `If-Match` assume Nextcloud honours it on PUT (it
+  does for current servers, not checked against older ones).
 
 ## Being picked by other apps (photo/file picker)
 

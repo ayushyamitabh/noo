@@ -57,6 +57,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val newShareChannelName = "dev.ayushya.noo/share_intent/new"
     private val uploadServiceChannelName = "dev.ayushya.noo/upload_service"
     private val downloadServiceChannelName = "dev.ayushya.noo/download_service"
+    private val documentsChannelName = "dev.ayushya.noo/documents"
     private val pickIntentChannelName = "dev.ayushya.noo/pick_intent"
     private val newPickChannelName = "dev.ayushya.noo/pick_intent/new"
     private val syncStatusExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -187,6 +188,22 @@ class MainActivity : FlutterFragmentActivity() {
                 }
             }
 
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, documentsChannelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "register" -> registerDocumentAccount(call, result)
+                    "unregister" -> {
+                        call.argument<String>("accountId")?.let {
+                            DocumentAccounts.remove(applicationContext, it)
+                        }
+                        notifyDocumentRootsChanged()
+                        result.success(null)
+                    }
+                    "openForEditing" -> openForEditing(call, result)
+                    else -> result.notImplemented()
+                }
+            }
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, pickIntentChannelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -312,6 +329,68 @@ class MainActivity : FlutterFragmentActivity() {
                 )
             },
         )
+    }
+
+    /// Stores the account's credentials where [NooDocumentsProvider] can reach
+    /// them without Dart (see [DocumentAccounts]), then tells the system picker
+    /// its list of roots changed.
+    private fun registerDocumentAccount(call: MethodCall, result: MethodChannel.Result) {
+        val id = call.argument<String>("accountId")
+        val serverUrl = call.argument<String>("serverUrl")
+        val username = call.argument<String>("username")
+        val authHeader = call.argument<String>("authHeader")
+        if (id == null || serverUrl == null || username == null || authHeader == null) {
+            result.error("bad_args", "accountId/serverUrl/username/authHeader required", null)
+            return
+        }
+        // Keystore + prefs I/O: keep it off the UI thread.
+        Thread {
+            try {
+                DocumentAccounts.put(
+                    applicationContext,
+                    DocumentAccounts.Account(id, serverUrl, username, authHeader),
+                )
+                notifyDocumentRootsChanged()
+                mainHandler.post { result.success(null) }
+            } catch (e: Exception) {
+                mainHandler.post { result.error("register_failed", e.message, null) }
+            }
+        }.start()
+    }
+
+    private fun notifyDocumentRootsChanged() {
+        contentResolver.notifyChange(
+            android.provider.DocumentsContract.buildRootsUri(
+                NooDocumentsProvider.authority(packageName),
+            ),
+            null,
+        )
+    }
+
+    /// Opens [path] in another app through [NooDocumentsProvider] with a
+    /// read+write grant, so the app can save its edits straight back (the old
+    /// path handed over a read-only cache copy). Fails with a PlatformException
+    /// when no installed app handles the type, letting Dart fall back to the
+    /// plain read-only open.
+    private fun openForEditing(call: MethodCall, result: MethodChannel.Result) {
+        val accountId = call.argument<String>("accountId")
+        val path = call.argument<String>("path")
+        val mimeType = call.argument<String>("mimeType") ?: "*/*"
+        if (accountId == null || path == null) {
+            result.error("bad_args", "accountId/path required", null)
+            return
+        }
+        val uri = NooDocumentsProvider.documentUri(packageName, accountId, path)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mimeType)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        }
+        try {
+            startActivity(intent)
+            result.success(null)
+        } catch (e: android.content.ActivityNotFoundException) {
+            result.error("no_app", "No app can open this file", null)
+        }
     }
 
     /// In-app conflict resolution (the header's "Keep local"/"Use server"
