@@ -229,6 +229,7 @@ class NooDocumentsProvider : DocumentsProvider() {
         val account = account(ref)
         val writing = mode.contains('w') || mode.contains('a')
         val truncate = mode.contains('t')
+        Log.i(TAG, "open ${ref.path} mode=$mode")
 
         val local: File
         val baseEtag: String
@@ -247,7 +248,9 @@ class NooDocumentsProvider : DocumentsProvider() {
                 Log.w(TAG, "Writer for ${ref.path} closed with an error", error)
                 return@open
             }
-            if (local.lastModified() == openedMtime && local.length() == openedLength) return@open
+            val changed = local.lastModified() != openedMtime || local.length() != openedLength
+            Log.i(TAG, "close ${ref.path} changed=$changed size=${local.length()}")
+            if (!changed) return@open
             synchronized(locks.getOrPut(documentId) { Any() }) {
                 saveBack(account, ref, local, baseEtag)
             }
@@ -313,6 +316,8 @@ class NooDocumentsProvider : DocumentsProvider() {
         )
         when {
             status in 200..299 -> {
+                Log.i(TAG, "PUT ${ref.path} -> $status")
+                toast("Saved $name to Noo")
                 val fresh = runCatching {
                     SyncEngine.propfindSelf(account.serverUrl, account.username, account.authHeader, ref.path)
                 }.getOrNull()
@@ -320,6 +325,7 @@ class NooDocumentsProvider : DocumentsProvider() {
                 notifyChildrenChanged(ref.accountId, parentOf(ref.path))
             }
             status == 412 -> {
+                Log.w(TAG, "PUT ${ref.path} -> 412 (changed on server), saving a conflict copy")
                 val copyPath = uniqueSibling(
                     account, parentOf(ref.path),
                     conflictName(name), isFolder = false,

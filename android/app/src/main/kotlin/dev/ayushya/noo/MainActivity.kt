@@ -383,7 +383,12 @@ class MainActivity : FlutterFragmentActivity() {
         val uri = NooDocumentsProvider.documentUri(packageName, accountId, path)
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, mimeType)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    // Some editors only write back in place if they can keep the grant.
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+            )
         }
         try {
             startActivity(intent)
