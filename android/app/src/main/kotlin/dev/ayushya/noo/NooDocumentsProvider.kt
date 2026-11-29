@@ -71,6 +71,9 @@ class NooDocumentsProvider : DocumentsProvider() {
             Document.COLUMN_LAST_MODIFIED, Document.COLUMN_FLAGS, Document.COLUMN_SIZE,
         )
 
+        private const val LOCK_RETRIES = 3
+        private const val LOCK_RETRY_DELAY_MS = 3000L
+
         fun authority(packageName: String) = "$packageName.documents"
 
         /** The `content://` Uri another app is given to open [path] of [accountId]. */
@@ -337,10 +340,22 @@ class NooDocumentsProvider : DocumentsProvider() {
     ) {
         val name = nameOf(ref.path)
         val headers = if (baseEtag.isNotEmpty()) mapOf("If-Match" to "\"$baseEtag\"") else emptyMap()
-        val status = DavTransfer.putForStatus(
+        fun put() = DavTransfer.putForStatus(
             SyncEngine.davUrl(account.serverUrl, account.username, ref.path),
             account.authHeader, local, mimeFor(name), extraHeaders = headers,
         )
+        var status = put()
+        // 423 Locked: something else (Nextcloud Office, the Files lock app, a
+        // stale lock) holds the file. Many locks clear on their own, so wait
+        // and retry before giving up.
+        var attempt = 0
+        while (status == 423 && attempt < LOCK_RETRIES) {
+            attempt++
+            if (attempt == 1) toast("$name is locked on the server - retrying…")
+            Log.w(TAG, "PUT ${ref.path} -> 423, retry $attempt/$LOCK_RETRIES")
+            Thread.sleep(LOCK_RETRY_DELAY_MS * attempt)
+            status = put()
+        }
         when {
             status in 200..299 -> {
                 Log.i(TAG, "PUT ${ref.path} -> $status")
@@ -351,8 +366,12 @@ class NooDocumentsProvider : DocumentsProvider() {
                 File(local.parentFile, ".etag").writeText(fresh?.etag ?: "")
                 notifyChildrenChanged(ref.accountId, parentOf(ref.path))
             }
-            status == 412 -> {
-                Log.w(TAG, "PUT ${ref.path} -> 412 (changed on server), saving a conflict copy")
+            // 412: changed on the server since we opened it. 423: still locked
+            // after the retries. Either way the edit is never dropped and never
+            // overwrites the server's version - it's kept as a sibling copy.
+            status == 412 || status == 423 -> {
+                val why = if (status == 412) "changed on the server" else "locked on the server"
+                Log.w(TAG, "PUT ${ref.path} -> $status ($why), saving a copy")
                 val copyPath = uniqueSibling(
                     account, parentOf(ref.path),
                     conflictName(name), isFolder = false,
@@ -364,9 +383,9 @@ class NooDocumentsProvider : DocumentsProvider() {
                 )
                 if (copyStatus in 200..299) {
                     notifyChildrenChanged(ref.accountId, parentOf(ref.path))
-                    toast("$name changed on the server - your edit was saved as ${nameOf(copyPath)}")
+                    toast("$name $why - your edit was saved as ${nameOf(copyPath)}")
                 } else {
-                    toast("Couldn't save $name to Nextcloud (changed on server; copy: ${statusText(copyStatus)})")
+                    toast("Couldn't save $name to Nextcloud ($why; copy: ${statusText(copyStatus)})")
                 }
             }
             else -> {

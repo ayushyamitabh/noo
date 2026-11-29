@@ -188,6 +188,22 @@ class AccountStore {
     }
   }
 
-  Future<void> deletePassword(String accountId) =>
-      _storage.delete(key: '$_passwordKeyPrefix$accountId');
+  /// Removes the stored password. Never throws: after a restore onto a new
+  /// device the encrypted values are still there but their Keystore key
+  /// isn't, so even a delete can fail - and that used to abort removing the
+  /// account (and the 401 sign-out path). Storage that can't be touched has
+  /// nothing readable in it, so on failure it is cleared (same reasoning as
+  /// [writePassword]) rather than leaving the account stuck.
+  Future<void> deletePassword(String accountId) async {
+    try {
+      await _storage.delete(key: '$_passwordKeyPrefix$accountId');
+    } catch (e) {
+      debugPrint('[AccountStore] Delete failed, resetting secure storage: $e');
+      try {
+        await _storage.deleteAll();
+      } catch (e2) {
+        debugPrint('[AccountStore] Reset failed too: $e2');
+      }
+    }
+  }
 }

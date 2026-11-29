@@ -287,7 +287,17 @@ appear as a "Noo" root in the system file picker.
   was based on>"` (`DavTransfer.putForStatus`). `412` = changed on the server
   meanwhile: the edit is saved beside the original as `<name> (conflict
   <timestamp>)` and a toast says so - never overwriting the newer version.
-  Other failures toast "Couldn't save ...".
+  `423 Locked` (Nextcloud Office/Collabora, the Files lock app, a stale lock)
+  is retried 3 times (3 s, 6 s, 9 s apart) and then handled the same way as
+  412, so the edit is never dropped. Other failures toast "Couldn't save ...
+  (HTTP <status>)".
+- **Network runs off the binder thread** (`onIo`/`traced`): Android passes
+  the *caller's* StrictMode policy through a binder call, and an app's main
+  thread forbids network, so a client querying from its UI thread (Sheets,
+  Excel) made any network call on the binder thread throw
+  `NetworkOnMainThreadException`. Every entry point hops to its own thread
+  and waits. `traced` also toasts the failure reason - a testing aid to
+  remove or gate once the provider is proven.
 - Also implemented: listing (PROPFIND via `SyncEngine`), create (file with
   `If-None-Match: *`, folder via MKCOL, auto-numbered on a name clash),
   delete, rename (MOVE with `Overwrite: F`), `isChildDocument`.
@@ -301,7 +311,8 @@ appear as a "Noo" root in the system file picker.
 - **iOS has no equivalent.** `DocumentsService` is a no-op there, so
   "open externally" is still the read-only copy. Needs a File Provider
   extension (or document-interaction + file-coordination write-back).
-- **Failed uploads are not retried.** The edited copy stays in the cache but
+- **Failed uploads are only retried for 423.** Anything else (network drop,
+  5xx) is not retried. The edited copy stays in the cache but
   is overwritten by the next open once the server etag differs; there is no
   persistent "pending upload" queue, and no WorkManager retry.
 - **Offline writes are refused** (`openDocument` throws); reads of an already
@@ -850,6 +861,15 @@ account is *currently* live (see `architecture.md`).
   last-modified time, capped at 300 MB (LRU trim), shared by every screen,
   and cleared when an account is removed. Wrap it in a `ResizeImage` to
   decode at tile size. Don't add new `Image.network` calls for previews.
+- **Backup/restore:** `backup_rules.xml`/`data_extraction_rules.xml` exclude
+  `FlutterSecureStorage.xml` and `noo_document_accounts.xml` from Android
+  backup and device transfer. Both hold values encrypted with Keystore keys
+  that never leave the device, so restoring them onto a new phone left saved
+  accounts that could neither sign in nor be removed (`deletePassword` threw).
+  Now a migrated app lists the account (a plain preference) and offers "Sign
+  in again"; `AccountStore.deletePassword` never throws (it resets unreadable
+  storage, like `writePassword`). Only affects backups made after this
+  shipped.
 - **Per-account secrets**: one `flutter_secure_storage` key per account,
   `nc_app_password_<accountId>` — never `shared_preferences`. `accountId` is
   deterministic (`SavedAccount.makeId(serverUrl, username)`, a slug of both),
