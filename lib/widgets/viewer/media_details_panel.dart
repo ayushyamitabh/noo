@@ -1,7 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import '../../models/nextcloud_item.dart';
+import '../../models/selection_action.dart';
 import '../../theme/design_tokens.dart';
 import '../details/details_sheet.dart';
+import '../noo/lists/noo_grouped_list.dart';
+import '../noo/lists/noo_settings_row.dart';
 import '../noo/overlays/noo_overlay_header.dart';
 
 /// Builds the viewer's bottom bar with a drag [handle] on top and the
@@ -17,10 +20,18 @@ class MediaDetailsPanel extends StatefulWidget {
   final NextcloudItem item;
   final MediaPanelBarBuilder builder;
 
+  /// The same actions the file's three-dot menu offers in Files (favorite,
+  /// share, download, delete, copy, move, rename, sync), listed in the
+  /// expanded card. Called each time the card builds, so labels follow the
+  /// item's state (e.g. "Favorite" / "Remove from favorites"); null shows
+  /// no action list.
+  final List<SelectionAction> Function(BuildContext context)? actionsBuilder;
+
   const MediaDetailsPanel({
     super.key,
     required this.item,
     required this.builder,
+    this.actionsBuilder,
   });
 
   @override
@@ -111,6 +122,19 @@ class MediaDetailsPanelState extends State<MediaDetailsPanel>
                       onClose: collapse,
                     ),
                     const SizedBox(height: NooSpace.lg),
+                    if (widget.actionsBuilder != null) ...[
+                      NooGroupedList(
+                        children: [
+                          for (final action in widget.actionsBuilder!(context))
+                            NooSettingsRow(
+                              icon: action.icon,
+                              label: Text(action.label),
+                              onTap: action.onTap,
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: NooSpace.lg),
+                    ],
                     DetailsBody(
                       key: ValueKey(widget.item.id),
                       item: widget.item,

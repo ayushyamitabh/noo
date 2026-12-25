@@ -45,6 +45,7 @@ import '../widgets/noo/media/noo_grid_card.dart';
 import '../widgets/noo/nav/noo_bottom_bar.dart';
 import '../widgets/noo/noo_layout.dart';
 import '../widgets/noo/overlays/noo_sheet.dart';
+import '../widgets/rename_dialog.dart';
 import '../widgets/share_sheet.dart';
 import '../widgets/pinned_selection_header.dart';
 import '../widgets/selection_bar_overlay.dart';
@@ -672,39 +673,7 @@ class _FilesViewState extends State<FilesView> {
   }
 
   Future<void> _renameItem(NextcloudItem item) async {
-    final controller = TextEditingController(text: item.name);
-    final newName = await showDialog<String>(
-      context: context,
-      anchorPoint: NooLayout.popupAnchor(context),
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Rename'),
-          content: TextField(
-            controller: controller,
-            autofocus: true,
-            decoration: const InputDecoration(labelText: 'Name'),
-            onSubmitted: (value) => Navigator.pop(dialogContext, value.trim()),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () =>
-                  Navigator.pop(dialogContext, controller.text.trim()),
-              child: const Text('Rename'),
-            ),
-          ],
-        );
-      },
-    );
-    // Not disposed here: `showDialog`'s Future resolves as soon as the pop
-    // is initiated, while the dialog (and this controller's TextField)
-    // is still mounted and mid-exit-transition - disposing immediately
-    // crashes with a "still has listeners" assertion. It's a plain,
-    // short-lived controller with no ticker/stream to leak, so letting it
-    // get garbage-collected once the transition finishes is the safe call.
+    final newName = await showRenameDialog(context, item);
     if (newName == null || newName.isEmpty || newName == item.name) return;
     if (!mounted) return;
 

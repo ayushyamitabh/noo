@@ -7,13 +7,18 @@ import 'package:provider/provider.dart';
 import 'package:video_player/video_player.dart';
 import '../models/nextcloud_item.dart';
 import '../models/remove_wording.dart';
+import '../models/selection_action.dart';
 import '../providers/item_operations.dart';
 import '../providers/session_controller.dart';
+import '../providers/settings_controller.dart';
+import '../providers/sync_status_controller.dart';
 import '../services/documents_service.dart';
 import '../services/download_service.dart';
 import '../theme/design_tokens.dart';
 import '../widgets/details/details_sheet.dart';
 import '../widgets/frosted_glass_container.dart';
+import 'move_copy_destination_picker.dart';
+import '../widgets/rename_dialog.dart';
 import '../widgets/marquee_title.dart';
 import '../widgets/noo/core/noo_button.dart';
 import '../widgets/noo/nav/noo_top_bar.dart';
@@ -419,6 +424,13 @@ class _FileViewerScreenState extends State<FileViewerScreen> {
       return;
     }
 
+    _dropCurrentItem();
+  }
+
+  /// Takes the current item out of the viewer - it was deleted, or moved out
+  /// of the folder being viewed - landing on its neighbour, or closing the
+  /// viewer if it was the last one.
+  void _dropCurrentItem() {
     setState(() {
       _mediaItems.removeAt(_currentIndex);
       if (_mediaItems.isNotEmpty && _currentIndex >= _mediaItems.length) {
@@ -433,6 +445,154 @@ class _FileViewerScreenState extends State<FileViewerScreen> {
     if (_isSwipeable && _pageController.hasClients) {
       _pageController.jumpToPage(_currentIndex);
     }
+  }
+
+  Future<void> _renameCurrent(ItemOperations ops) async {
+    final item = _currentItem;
+    final newName = await showRenameDialog(context, item);
+    if (newName == null || newName.isEmpty || newName == item.name) return;
+    if (!mounted) return;
+
+    final messenger = NooMessenger.of(context);
+    setState(() => _isBusy = true);
+    final success = await ops.renameItem(item, newName);
+    if (!mounted) return;
+    setState(() => _isBusy = false);
+
+    if (success) {
+      final parent = p.posix.dirname(item.path);
+      final newPath = parent == '/' || parent == '.'
+          ? '/$newName'
+          : '$parent/$newName';
+      final index = _mediaItems.indexWhere((i) => i.id == item.id);
+      if (index != -1) {
+        setState(() {
+          _mediaItems[index] = item.copyWith(name: newName, path: newPath);
+        });
+      }
+    }
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          success ? 'Renamed to $newName' : 'Failed to rename ${item.name}',
+        ),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _moveOrCopyCurrent({required bool copy}) async {
+    final item = _currentItem;
+    final messenger = NooMessenger.of(context);
+    final result = await MoveCopyDestinationPicker.show(context, [
+      item,
+    ], copy: copy);
+    if (!mounted || result == null) return;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          '${copy ? 'Copied' : 'Moved'} ${result.succeeded} of 1 item(s)',
+        ),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+    // A moved file is no longer in the folder being browsed.
+    if (!copy && result.succeeded > 0) _dropCurrentItem();
+  }
+
+  Future<void> _toggleSyncCurrent() async {
+    final item = _currentItem;
+    final sync = context.read<SyncStatusController>();
+    final messenger = NooMessenger.of(context);
+    final synced = sync.isPathSynced(item.path);
+    if (synced) {
+      await sync.removeSyncedPaths([item.path]);
+    } else {
+      await sync.addSyncedPaths({item.path: item.isFolder});
+    }
+    if (!mounted) return;
+    // The viewer only reads sync state when it builds the card's action
+    // list, so rebuild for the label to flip.
+    setState(() {});
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          synced
+              ? 'Removed ${item.name} from device sync'
+              : 'Syncing ${item.name} to this device',
+        ),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  /// The same actions, in the same user-configured order, as the file's
+  /// three-dot menu in Files (`FilesView._buildSelectionActions`) - listed in
+  /// the expanded details card. Everything but Share needs a live server, so
+  /// browsing a local file from the Offline tab offers only that.
+  List<SelectionAction> _itemActions(
+    BuildContext context,
+    SessionController session,
+    ItemOperations ops,
+  ) {
+    final item = _currentItem;
+    final share = SelectionAction(
+      kind: SelectionActionKind.share,
+      icon: LucideIcons.share2,
+      label: 'Share',
+      onTap: () => ShareSheet.show(context, item),
+    );
+    if (_isOffline) return [share];
+
+    final sync = context.read<SyncStatusController>();
+    final wording = RemoveWording.of([item]);
+    return orderSelectionActions([
+      SelectionAction(
+        kind: SelectionActionKind.favorite,
+        icon: item.isFavorite ? LucideIcons.starOff : LucideIcons.star,
+        label: item.isFavorite ? 'Remove from favorites' : 'Favorite',
+        onTap: () => _toggleFavorite(ops),
+      ),
+      share,
+      SelectionAction(
+        kind: SelectionActionKind.download,
+        icon: LucideIcons.download,
+        label: 'Download',
+        onTap: () => _downloadToDevice(session),
+      ),
+      SelectionAction(
+        kind: SelectionActionKind.delete,
+        icon: wording.icon,
+        label: wording.label,
+        onTap: () => _deleteCurrentItem(ops),
+      ),
+      SelectionAction(
+        kind: SelectionActionKind.copy,
+        icon: LucideIcons.copy,
+        label: 'Copy',
+        onTap: () => _moveOrCopyCurrent(copy: true),
+      ),
+      SelectionAction(
+        kind: SelectionActionKind.move,
+        icon: LucideIcons.folderInput,
+        label: 'Move',
+        onTap: () => _moveOrCopyCurrent(copy: false),
+      ),
+      SelectionAction(
+        kind: SelectionActionKind.rename,
+        icon: LucideIcons.filePen,
+        label: 'Rename',
+        onTap: () => _renameCurrent(ops),
+      ),
+      SelectionAction(
+        kind: SelectionActionKind.sync,
+        icon: LucideIcons.hardDriveDownload,
+        label: sync.isPathSynced(item.path)
+            ? 'Stop syncing to device'
+            : 'Sync to device',
+        onTap: _toggleSyncCurrent,
+      ),
+    ], context.read<SettingsController>().selectionActionOrder);
   }
 
   @override
@@ -600,6 +760,8 @@ class _FileViewerScreenState extends State<FileViewerScreen> {
                   child: MediaDetailsPanel(
                     key: _panelKey,
                     item: _currentItem,
+                    actionsBuilder: (context) =>
+                        _itemActions(context, session, ops),
                     builder: (context, handle, below) => MediaActionBar(
                       onDetails: NooLayout.isDesktop(context)
                           ? _openDetails

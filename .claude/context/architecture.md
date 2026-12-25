@@ -416,6 +416,19 @@ on a vertical swipe. Wide tablet has no avatar in the
 toolbar; `NooSidebarAccount`'s account card opens the full switcher instead
 (`showAccountSwitcher`, the same one behind the mobile drawer's chevron).
 
+The media/file viewer (`FileViewerScreen`) shows the same per-item actions as
+a row's three-dot menu in Files - favorite, share, download, delete/leave
+share, copy, move, rename, sync to device, in the user's configured order
+(`orderSelectionActions`) - as a list at the top of its expanded details card
+(`MediaDetailsPanel.actionsBuilder`, built by `_itemActions`). They reuse the
+same pieces Files does (`ItemOperations`, `MoveCopyDestinationPicker`,
+`showRenameDialog` from `widgets/rename_dialog.dart`, which both screens share
+and which selects only the name, not the extension). Offline (a local file from
+the Offline tab) only Share is offered, since the rest need the server. Add a
+new item action in both `FilesView._buildSelectionActions` and
+`FileViewerScreen._itemActions`; the two lists are separate, not generated from
+one source.
+
 Files and Photos (the two tabs with multi-select) render their selection
 bar as a `pinned: true` sliver at the top of their own `CustomScrollView`,
 swapped in for the controls row/type-chips row while `_isSelecting` -
