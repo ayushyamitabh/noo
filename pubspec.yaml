@@ -50,7 +50,7 @@ dependencies:
   open_file: ^3.5.10
   file_saver: ^0.5.0
   video_player: ^2.9.5
-  pdfx: ^2.11.0
+  pdfrx: ^3.8.2
   file_picker: ^13.1.0
   share_plus: ^13.3.0
   material_symbols_icons: ^4.2960.0

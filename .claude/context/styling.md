@@ -330,14 +330,23 @@ blocks are noted where they matter:
   Settings > Appearance > "Upload button") drives `NooFab.collapsed` in
   `main.dart` - auto collapses off Files/Photos, mini always icon-only,
   expanded always labelled. Phone/Android layout only.
-- PDF viewer (`media_pdf_preview.dart`): pdfx's InteractiveViewer won't zoom
-  out past `viewport.height / doc.height`, so for short documents (<= 3
-  pages, measured up front) the full-size `PdfViewPinch` is wrapped in a
-  `MediaQuery` with extra bottom padding (pdfx's child is a `SafeArea`) so
-  the boundary height reaches the viewport and fit-width stays reachable
-  after pinch-zooming, without shrinking the canvas. `topInset` (status bar
-  + top bar height, 0 when the controls are hidden) animates the viewport
-  below the overlaid top bar.
+- PDF viewer (`media_pdf_preview.dart`): rendered by `pdfrx` (PDFium). It
+  replaced `pdfx`, whose password option works on web only, so an encrypted
+  PDF could never open on Android/iOS. Pages fill the screen width
+  (`PdfFitMode.fill`) inside the full-screen viewport; `_InsetPagesLayout`
+  wraps `SequentialPagesLayout` to add `topInset` (status bar + top bar
+  height, 0 when the controls are hidden) and the bottom safe area as empty
+  space *inside* the document, so the first page starts below the overlaid
+  top bar and the space scrolls away with it - no fixed band. A document that
+  fits is centred by the viewer. Passwords: `passwordProvider` shows
+  `_PasswordDialog` (wrong ones re-ask, with a message); an owner-password-only
+  PDF opens with no prompt; cancelling shows "This PDF is password protected"
+  with "Enter password", which reopens under a new `sourceName` (pdfrx caches
+  the failed load by it). PDFium is a native library (`pdfium_flutter`): Android
+  gets it through Dart native assets at build time, iOS through a CocoaPods
+  XCFramework download, so those builds need network and (Android) the NDK. It
+  loads under `flutter test` too - see `test/widgets/viewer/media_pdf_preview_test.dart`
+  and its fixtures in `test/fixtures/` (`locked.pdf`'s password is `secret`).
 - `NooGroupedList.notice`: optional widget (e.g. `NooInfoNote`) rendered
   under the label, above the card; `SettingsSection` uses it for its
   `notice` on phones.

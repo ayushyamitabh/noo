@@ -20,6 +20,9 @@ class NooTextField extends StatelessWidget {
   final bool autofocus;
   final TextInputType? keyboardType;
 
+  /// Hides what's typed (a password).
+  final bool obscureText;
+
   /// True (default) on a `surface` background - uses surface-2 fill. Pass
   /// false when placed on `bg`, which uses surface instead.
   final bool onSurface;
@@ -37,6 +40,7 @@ class NooTextField extends StatelessWidget {
     this.readOnly = false,
     this.autofocus = false,
     this.keyboardType,
+    this.obscureText = false,
     this.onSurface = true,
   });
 
@@ -72,6 +76,7 @@ class NooTextField extends StatelessWidget {
               readOnly: readOnly,
               autofocus: autofocus,
               keyboardType: keyboardType,
+              obscureText: obscureText,
               style: base.copyWith(color: colors.fg1),
               cursorColor: colors.accentText,
               decoration: InputDecoration(

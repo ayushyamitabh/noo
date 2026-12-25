@@ -1,3 +1,4 @@
 - New file in the + menu: pick a type (Word, Excel, Markdown...) or enter any name and extension.
 - Rename selects just the file name, so the extension stays put.
 - Photo and file viewer: the details card has all the item actions (copy, move, rename, sync...).
+- Password-protected PDFs open: Noo asks for the password.
